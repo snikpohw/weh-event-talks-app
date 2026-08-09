@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // DOM Elements
     const refreshBtn = document.getElementById('refreshBtn');
     const refreshSpinner = document.getElementById('refreshSpinner');
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
     const searchInput = document.getElementById('searchInput');
     const clearSearchBtn = document.getElementById('clearSearch');
     const categoryFilters = document.getElementById('categoryFilters');
@@ -164,12 +165,21 @@ document.addEventListener('DOMContentLoaded', () => {
                             <line x1="10" y1="14" x2="21" y2="3"></line>
                         </svg>
                     </a>
-                    <button class="btn btn-card-tweet" data-action="tweet-single">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.936 9.936 0 0024 4.59z"/>
-                        </svg>
-                        <span>Tweet</span>
-                    </button>
+                    <div class="card-actions">
+                        <button class="btn btn-card-copy" data-action="copy-single" title="Copy release note text">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                            <span>Copy</span>
+                        </button>
+                        <button class="btn btn-card-tweet" data-action="tweet-single">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.936 9.936 0 0024 4.59z"/>
+                            </svg>
+                            <span>Tweet</span>
+                        </button>
+                    </div>
                 </div>
             `;
 
@@ -178,6 +188,19 @@ document.addEventListener('DOMContentLoaded', () => {
             checkbox.addEventListener('change', (e) => {
                 e.stopPropagation();
                 toggleSelectNote(note.id);
+            });
+
+            // Copy button event
+            const copyBtn = card.querySelector('[data-action="copy-single"]');
+            copyBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const copyText = `[BigQuery Release Note - ${note.category} (${note.stage || 'GA'})] ${note.date}\n\n${note.content_text}\n\nLink: ${note.link}`;
+                navigator.clipboard.writeText(copyText).then(() => {
+                    showToast('Release note copied to clipboard! 📋');
+                }).catch(err => {
+                    console.error('Clipboard copy error:', err);
+                    showToast('Unable to copy text to clipboard', true);
+                });
             });
 
             // Tweet button event
@@ -293,8 +316,68 @@ document.addEventListener('DOMContentLoaded', () => {
         closeTweetModal();
     });
 
+    // Export to CSV Function
+    function exportToCSV() {
+        const notesToExport = allNotes.filter(note => {
+            const matchesCategory = (activeCategory === 'ALL') || (note.category.toLowerCase() === activeCategory.toLowerCase());
+            const query = searchQuery.toLowerCase().trim();
+            const matchesSearch = !query || 
+                note.date.toLowerCase().includes(query) ||
+                note.category.toLowerCase().includes(query) ||
+                note.content_text.toLowerCase().includes(query) ||
+                (note.stage && note.stage.toLowerCase().includes(query));
+
+            return matchesCategory && matchesSearch;
+        });
+
+        if (notesToExport.length === 0) {
+            showToast('No release notes available to export.', true);
+            return;
+        }
+
+        const headers = ['ID', 'Date', 'ISO Date', 'Category', 'Stage', 'Content Text', 'Link'];
+        const csvRows = [];
+        csvRows.push(headers.join(','));
+
+        notesToExport.forEach(note => {
+            const row = [
+                escapeCSV(note.id),
+                escapeCSV(note.date),
+                escapeCSV(note.iso_date),
+                escapeCSV(note.category),
+                escapeCSV(note.stage || 'GA'),
+                escapeCSV(note.content_text),
+                escapeCSV(note.link)
+            ];
+            csvRows.push(row.join(','));
+        });
+
+        const csvString = csvRows.join('\n');
+        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.setAttribute('href', url);
+        const dateStr = new Date().toISOString().split('T')[0];
+        link.setAttribute('download', `bigquery_release_notes_${dateStr}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        showToast(`Exported ${notesToExport.length} release notes to CSV! 📥`);
+    }
+
+    function escapeCSV(val) {
+        if (val === null || val === undefined) return '""';
+        const stringVal = String(val).replace(/"/g, '""');
+        return `"${stringVal}"`;
+    }
+
     // Event Listeners
     refreshBtn.addEventListener('click', () => loadReleaseNotes());
+    if (exportCsvBtn) {
+        exportCsvBtn.addEventListener('click', exportToCSV);
+    }
 
     searchInput.addEventListener('input', (e) => {
         searchQuery = e.target.value;
